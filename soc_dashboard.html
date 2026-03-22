@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Q-Trace | AI + Quantum SOC Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg-dark: #07090e; --bg-card: #0d1117; --border-color: #1a202c; --accent-blue: #3b82f6; --accent-red: #ef4444; --accent-green: #10b981; }
+        body { font-family: 'Outfit', sans-serif; background-color: var(--bg-dark); color: #f8fafc; overflow: hidden; height: 100vh; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        .glass { background: rgba(13, 17, 23, 0.82); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.05); }
+        .sidebar { width: 300px; min-width: 300px; border-right: 1px solid var(--border-color); }
+        .right-panel { width: 380px; min-width: 380px; border-left: 1px solid var(--border-color); }
+        .active-tab { border-bottom: 2px solid var(--accent-blue); color: #fff; }
+        .kernel-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); gap: 6px; width: 100%; height: 100%; }
+        .kernel-cell { width: 100%; height: 100%; border-radius: 3px; transition: all 0.4s ease; border: 1px solid rgba(255,255,255,0.05); }
+        .btn-primary { background: var(--accent-blue); color: white; transition: all 0.2s; }
+        .btn-primary:hover { background: #2563eb; transform: translateY(-1px); }
+        .btn-ghost { border: 1px solid var(--border-color); transition: all 0.2s; }
+        .btn-ghost:hover { background: #1a202c; }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .pulse-red { background: var(--accent-red); box-shadow: 0 0 10px var(--accent-red); animation: pulse 2s infinite; }
+        .pulse-green { background: var(--accent-green); box-shadow: 0 0 10px var(--accent-green); }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body class="flex flex-col">
+    <!-- HEADER -->
+    <header class="h-16 flex items-center justify-between px-6 glass sticky top-0 z-50">
+        <div class="flex items-center gap-10">
+            <div class="flex items-center gap-3">
+                <div class="p-1.5 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-lg shadow-lg">
+                    <i data-lucide="shield-alert" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <span class="text-xl font-bold tracking-tight uppercase">Sentinel <span class="text-blue-500">AI</span></span>
+                    <span class="block text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Quantum Intrusion Defense</span>
+                </div>
+            </div>
+            <nav class="flex items-center gap-8 text-[13px] font-semibold text-slate-400">
+                <a href="#" class="nav-tab active-tab py-5 hover:text-white transition-colors uppercase tracking-wider">Monitor</a>
+                <a href="#" class="nav-tab py-5 hover:text-white transition-colors uppercase tracking-wider">Analysis</a>
+                <a href="#" class="nav-tab py-5 hover:text-white transition-colors uppercase tracking-wider">Quantum</a>
+                <a href="#" class="nav-tab py-5 hover:text-white transition-colors uppercase tracking-wider">Logs</a>
+            </nav>
+        </div>
+        
+        <div class="flex items-center gap-6">
+            <div id="backend-status" class="flex items-center gap-2 bg-slate-900/50 px-3 py-1.5 rounded-full border border-slate-800">
+                <span class="status-dot pulse-red" id="status-indicator"></span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-red-500" id="status-text">Connecting...</span>
+            </div>
+            <div class="flex items-center gap-3 bg-slate-900/50 rounded-full px-4 py-1.5 border border-slate-800">
+                <span id="mode-label" class="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Simulation</span>
+                <button id="mode-toggle" class="relative inline-flex h-5 w-10 cursor-pointer rounded-full bg-slate-700 border-2 border-transparent transition-colors duration-200">
+                    <span id="toggle-thumb" class="translate-x-0 pointer-events-none inline-block h-4 w-4 bg-white rounded-full transition duration-200 shadow"></span>
+                </button>
+            </div>
+            <div class="text-white mono text-sm font-bold bg-slate-800/50 px-4 py-1.5 rounded border border-slate-700" id="clock">00:00:00</div>
+        </div>
+    </header>
+
+    <div class="flex-1 flex overflow-hidden">
+        <!-- SIDEBAR -->
+        <aside class="sidebar flex flex-col p-6 gap-8 overflow-y-auto bg-[#090c11]">
+            <div>
+                <h3 class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-4">Threat Simulation</h3>
+                <div class="space-y-3">
+                    <button id="inject-attack" class="w-full bg-red-600/10 hover:bg-red-600 border border-red-600/30 hover:border-red-600 p-3 rounded-lg text-xs font-bold text-red-500 hover:text-white transition-all flex items-center justify-center gap-2 group">
+                        <i data-lucide="skull" class="w-4 h-4"></i> Trigger Attack Event
+                    </button>
+                    <button id="generate-event" class="w-full btn-ghost p-3 rounded-lg text-xs font-bold text-slate-400 hover:text-white flex items-center justify-center gap-2">
+                        <i data-lucide="activity" class="w-4 h-4"></i> Generate Normal Log
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1">
+                <h3 class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-4">Top Targets at Risk</h3>
+                <div class="space-y-3" id="top-users"></div>
+            </div>
+        </aside>
+
+        <!-- MAIN VIEW -->
+        <main class="flex-1 overflow-y-auto p-8 bg-slate-950" id="main-content">
+            <div class="max-w-6xl mx-auto space-y-8">
+                <section class="bg-[#0b0e14] rounded-2xl p-8 border border-white/[0.03] shadow-2xl">
+                    <div class="flex items-center justify-between mb-8">
+                        <div><h2 class="text-xl font-bold tracking-tight mb-1">Quantum Feature Space Projection</h2></div>
+                        <div class="bg-blue-600/10 text-blue-400 text-[10px] font-bold px-3 py-1.5 rounded-lg border border-blue-500/20 mono uppercase">FIDELITY: 0.962</div>
+                    </div>
+                    <div class="grid grid-cols-12 gap-12 items-center">
+                        <div class="col-span-5 bg-slate-900/40 rounded-2xl p-6 border border-white/5 kernel-grid shadow-inner" id="kernel-matrix" style="min-height: 380px; width: 100%;"></div>
+                        <div class="col-span-7 space-y-8" id="metrics-container">
+                            <div>
+                                <div class="flex justify-between items-center mb-2"><span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Kernel Separability</span><span class="text-sm font-bold text-blue-400 mono">0.875</span></div>
+                                <div class="h-1.5 bg-slate-800/50 rounded-full overflow-hidden"><div class="h-full bg-blue-600" style="width: 87%"></div></div>
+                            </div>
+                            <div>
+                                <div class="flex justify-between items-center mb-2"><span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Quantum Advantage Score</span><span class="text-sm font-bold text-emerald-400 mono">0.724</span></div>
+                                <div class="h-1.5 bg-slate-800/50 rounded-full overflow-hidden"><div class="h-full bg-emerald-600" style="width: 72%"></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <div>
+                    <h2 class="text-[12px] font-bold text-slate-500 uppercase tracking-widest mb-6">Real-time Detection Feed</h2>
+                    <div class="space-y-4" id="detection-feed"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- ALERTS PANEL -->
+        <aside class="right-panel p-6 bg-[#090c11]">
+            <div class="flex items-center justify-between mb-8">
+                <h3 class="text-[13px] font-bold uppercase tracking-widest">Active Alerts</h3>
+                <span class="bg-red-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold" id="alert-count">0</span>
+            </div>
+            <div class="space-y-5" id="alerts-container"></div>
+        </aside>
+    </div>
+
+    <div id="toast-container" class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] space-y-2"></div>
+
+    <script>
+        const API_BASE = "http://localhost:8000";
+        let currentMode = "simulation";
+        let alerts = [];
+        let users = [];
+        let isBackendOnline = false;
+
+        async function init() {
+            lucide.createIcons();
+            setInterval(() => { const n = new Date(); document.getElementById('clock').textContent = n.toLocaleTimeString('en-GB'); }, 1000);
+            renderKernel();
+            setInterval(pulseKernel, 2000);
+            setupEvents();
+            
+            await sync();
+            setInterval(sync, 4000);
+        }
+
+        async function sync() {
+            try {
+                const res = await fetch(`${API_BASE}/mode`, { signal: AbortSignal.timeout(1500) });
+                if (res.ok) {
+                    const data = await res.json();
+                    currentMode = data.mode;
+                    isBackendOnline = true;
+                    updateStatus(true);
+                    await fetchAll();
+                } else { throw new Error(); }
+            } catch(e) {
+                isBackendOnline = false;
+                updateStatus(false);
+                mockIfEmpty();
+            }
+            await fetchAll();
+            renderUI();
+            if(!document.querySelector('.kernel-cell')) renderKernel(); 
+        }
+
+        async function fetchAll() {
+            try {
+                const [u, a, r] = await Promise.all([
+                    fetch(`${API_BASE}/users`).then(r => r.json()),
+                    fetch(`${API_BASE}/alerts`).then(r => r.json()),
+                    fetch(`${API_BASE}/reports`).then(r => r.json())
+                ]);
+                users = u; alerts = a;
+                window.lastReport = r; // Store report for UI rendering
+            } catch(e) {}
+        }
+
+        function updateStatus(online) {
+            const ind = document.getElementById('status-indicator');
+            const txt = document.getElementById('status-text');
+            ind.className = online ? "status-dot pulse-green bg-emerald-500" : "status-dot pulse-red bg-red-500";
+            txt.textContent = online ? "Backend: Online" : "Backend: Demo Mode";
+            txt.className = `text-[11px] font-bold uppercase tracking-wider ${online ? 'text-emerald-400' : 'text-red-500'}`;
+        }
+
+        function setupEvents() {
+            document.getElementById('mode-toggle').onclick = async () => {
+                const next = currentMode === "simulation" ? "dataset" : "simulation";
+                if (isBackendOnline) {
+                    await fetch(`${API_BASE}/mode`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode: next}) });
+                }
+                currentMode = next;
+                updateModeToggle();
+                showToast(`Switched to ${next.toUpperCase()} mode`);
+            };
+
+            document.getElementById('inject-attack').onclick = () => trigger(true);
+            document.getElementById('generate-event').onclick = () => trigger(false);
+            
+            document.querySelectorAll('.nav-tab').forEach(t => {
+                t.onclick = () => {
+                    document.querySelectorAll('.nav-tab').forEach(x => x.classList.remove('active-tab'));
+                    t.classList.add('active-tab');
+                    showToast(`Navigated to ${t.textContent}`);
+                };
+            });
+        }
+
+        async function trigger(isAttack) {
+            showToast(isAttack ? "Injecting Attack..." : "Generating Activity...");
+            if (isBackendOnline) {
+                try {
+                    await fetch(`${API_BASE}/simulate`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({is_attack: isAttack}) });
+                    await fetchAll();
+                    renderUI();
+                } catch(e) {}
+            } else {
+                if (isAttack) {
+                    alerts.unshift({ id: Math.random(), user_id: 'USR_702', threat_type: 'data_exfiltration', risk_score: 88, reason: 'Massive file transfer to external cloud via QSVM', timestamp: new Date() });
+                    renderUI();
+                    showToast("CRITICAL ALERT TRIGGERED", "error");
+                }
+            }
+        }
+
+        function renderUI() {
+            updateModeToggle();
+            renderTopUsers();
+            renderAlerts();
+            renderDetections();
+        }
+
+        function updateModeToggle() {
+            const thumb = document.getElementById('toggle-thumb');
+            const label = document.getElementById('mode-label');
+            const toggle = document.getElementById('mode-toggle');
+            label.textContent = currentMode === "simulation" ? "Simulation" : "Dataset";
+            if (currentMode === "simulation") { thumb.className = "translate-x-0 inline-block h-4 w-4 bg-white rounded-full transition shadow"; toggle.className = "relative inline-flex h-5 w-10 cursor-pointer rounded-full bg-slate-700 border-2 border-transparent transition-colors duration-200"; }
+            else { thumb.className = "translate-x-5 inline-block h-4 w-4 bg-white rounded-full transition shadow"; toggle.className = "relative inline-flex h-5 w-10 cursor-pointer rounded-full bg-blue-600 border-2 border-transparent transition-colors duration-200"; }
+        }
+
+        function renderTopUsers() {
+            const c = document.getElementById('top-users'); c.innerHTML = '';
+            const list = users.length > 0 ? users.slice(0,3) : [{username:'USR_901', department:'IT', role:'Engineer', risk_score:82}];
+            list.forEach(u => {
+                c.innerHTML += `<div class="p-2 bg-slate-900/40 border border-white/5 rounded-lg flex justify-between items-center"><div class="text-[11px] font-bold">${u.username}<div class="text-[9px] text-slate-600 uppercase">${u.department} | ${u.role}</div></div><div class="mono text-xs text-red-500 font-bold">${Math.round(u.risk_score)}</div></div>`;
+            });
+        }
+
+        function renderAlerts() {
+            const c = document.getElementById('alerts-container'); c.innerHTML = '';
+            const count = alerts.length;
+            document.getElementById('alert-count').textContent = count;
+            
+            if (count === 0) {
+                c.innerHTML = '<div class="text-slate-600 text-xs text-center py-10 opacity-50 border-2 border-dashed border-slate-800 rounded-xl">NO HIGH PRIORITY ALERTS</div>';
+                return;
+            }
+
+            alerts.slice(0, 8).forEach(a => {
+                c.innerHTML += `
+                    <div class="bg-[#0b0e14] border border-slate-800 p-5 rounded-2xl space-y-4 shadow-2xl relative overflow-hidden group">
+                        <div class="flex justify-between items-start">
+                            <h4 class="text-[14px] font-bold text-slate-100 flex items-center gap-2">
+                                ${a.threat_type.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} In Progress
+                            </h4>
+                        </div>
+                        
+                        <div class="flex items-center gap-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">
+                            <div class="w-4 h-4 rounded-full border-2 border-slate-800 flex items-center justify-center"></div>
+                            ${new Date(a.timestamp).toLocaleString()} • SECURITY
+                        </div>
+
+                        <div class="py-2">
+                            <div class="text-[18px] font-bold tracking-widest text-[#f8fafc] uppercase italic">QSVM ANOMALY</div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 pt-2">
+                            <button onclick="isolateUser('${a.user_id}')" class="text-[11px] font-bold py-3 rounded-xl border border-red-500/50 text-red-500 hover:bg-red-500 hover:text-white transition-all uppercase tracking-widest">
+                                Isolate User
+                            </button>
+                            <button onclick="investigateAlert('${a.id}')" class="text-[11px] font-bold py-3 rounded-xl border border-emerald-500/50 text-emerald-500 hover:bg-emerald-500 hover:text-white transition-all uppercase tracking-widest">
+                                Investigate
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function isolateUser(userId) {
+            showToast(`ISOLATING USER: ${userId}`, "error");
+            fetch(`${API_BASE}/simulate`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({is_attack: false}) });
+        }
+
+        function investigateAlert(alertId) {
+            const alert = alerts.find(a => a.id == alertId);
+            if (!alert) return;
+            showToast(`SCANNING DEEP PACKETS FOR ${alert.user_id}...`, "info");
+            const content = document.getElementById('main-content');
+            content.scrollTo({ top: content.scrollHeight, behavior: 'smooth' });
+            setTimeout(() => {
+                alert('Investigation Report:\n' + alert.reason + '\nRisk Score: ' + Math.round(alert.risk_score));
+            }, 500);
+        }
+
+        function renderDetections() {
+            const c = document.getElementById('detection-feed'); c.innerHTML = '';
+            
+            if (currentMode === "dataset") {
+                const h = window.lastReport?.historical_analysis;
+                if (!h || h.status === "no_data") {
+                    c.innerHTML = `<div class="p-10 text-center text-slate-800 text-[10px] uppercase font-bold tracking-[0.2em]">No historical data analyzed yet.</div>`;
+                    return;
+                }
+                
+                c.innerHTML = `
+                    <div class="grid grid-cols-2 gap-4 mb-6">
+                        <div class="p-4 bg-blue-600/5 border border-blue-500/20 rounded-xl">
+                            <div class="text-[10px] text-slate-500 uppercase mb-1">Total Logons</div>
+                            <div class="text-xl font-bold text-blue-400 mono">${h.metrics?.total_logons || 0}</div>
+                        </div>
+                        <div class="p-4 bg-emerald-600/5 border border-emerald-500/20 rounded-xl">
+                            <div class="text-[10px] text-slate-500 uppercase mb-1">USB Connections</div>
+                            <div class="text-xl font-bold text-emerald-400 mono">${h.metrics?.total_usb_connects || 0}</div>
+                        </div>
+                    </div>
+                `;
+                
+                if (h.anomalies && h.anomalies.length > 0) {
+                    h.anomalies.forEach(ano => {
+                        c.innerHTML += `
+                            <div class="p-5 rounded-2xl bg-[#0b0e14] border border-amber-500/20 flex items-center gap-5 mb-3 shadow-lg">
+                                <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center border border-amber-500/30 text-amber-500"><i data-lucide="alert-triangle" class="w-5 h-5"></i></div>
+                                <div class="flex-1">
+                                    <h4 class="text-sm font-bold uppercase text-amber-500">${ano.type.replace(/_/g, ' ')}</h4>
+                                    <p class="text-[12px] text-slate-400 mt-1">${ano.reason} for: ${ano.users.join(', ')}</p>
+                                </div>
+                            </div>
+                        `;
+                    });
+                } else {
+                    c.innerHTML += `<div class="p-5 text-center text-slate-600 text-xs font-medium">No historical anomalies detected during baseline scan.</div>`;
+                }
+                lucide.createIcons();
+                return;
+            }
+
+            if (alerts.length === 0) { c.innerHTML = `<div class="p-10 text-center text-slate-800 text-[10px] items-center gap-2 flex flex-col uppercase font-bold tracking-[0.2em]"><i data-lucide="eye" class="w-6 h-6 opacity-10"></i>Passive Scan Active...</div>`; lucide.createIcons(); return; }
+            
+            alerts.slice(0, 10).forEach(a => {
+                const risk = Math.round(a.risk_score);
+                const color = risk > 75 ? 'red' : 'amber';
+                c.innerHTML += `
+                    <div class="p-6 rounded-2xl bg-[#0b0e14] border border-white/[0.03] flex items-center gap-6 mb-4 shadow-xl group transition-all hover:bg-[#0d1117]">
+                        <div class="flex-1">
+                            <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Real-time Hybrid Threat Analysis</div>
+                            <h4 class="text-md font-bold text-slate-100 uppercase tracking-tight">${a.threat_type.replace(/_/g, ' ')} Monitoring</h4>
+                            <p class="text-xs text-slate-400 mt-2 font-medium opacity-80">${a.reason}</p>
+                        </div>
+                        
+                        <div class="relative w-12 h-12">
+                            <svg class="w-full h-full" viewBox="0 0 36 36">
+                                <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" class="stroke-slate-800" stroke-width="3" />
+                                <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" class="stroke-${color}-500" stroke-width="3" stroke-dasharray="${risk}, 100" />
+                            </svg>
+                            <div class="absolute inset-0 flex items-center justify-center text-[11px] font-bold text-white mono">${risk}</div>
+                        </div>
+                    </div>
+                `;
+            });
+            lucide.createIcons();
+        }
+
+        function renderKernel() {
+            const c = document.getElementById('kernel-matrix'); c.innerHTML = '';
+            // Use colors from screenshot: Teal (#14b8a6), Red (#991b1b), Dark Blue (#1e293b)
+            const colors = ['#14b8a6', '#991b1b', '#1e293b', '#0f172a', '#334155'];
+            for (let i = 0; i < 64; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'kernel-cell';
+                const isDiagonal = Math.floor(i / 8) === (7 - (i % 8)); // Example pattern
+                cell.style.backgroundColor = isDiagonal ? '#14b8a6' : colors[Math.floor(Math.random() * colors.length)];
+                cell.style.opacity = Math.random() * 0.7 + 0.3;
+                c.appendChild(cell);
+            }
+        }
+
+        function pulseKernel() {
+            document.querySelectorAll('.kernel-cell').forEach(c => {
+                if (Math.random() > 0.85) {
+                    c.style.opacity = Math.random() * 0.7 + 0.3;
+                    c.style.transform = `scale(${0.95 + Math.random() * 0.1})`;
+                }
+            });
+        }
+
+        function mockIfEmpty() { if (alerts.length === 0) console.log("System in standby (Demo Mode active)"); }
+
+        function showToast(m, t="info") {
+            const c = document.getElementById('toast-container'); const toast = document.createElement('div');
+            toast.className = `bg-blue-600 text-white px-6 py-2 rounded-lg font-bold text-[10px] uppercase tracking-widest transition-all mb-2 shadow-2xl`;
+            toast.textContent = m; c.appendChild(toast); setTimeout(() => toast.remove(), 2500);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
